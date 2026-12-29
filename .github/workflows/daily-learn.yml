@@ -1,0 +1,36 @@
+name: daily-learn
+
+on:
+  schedule:
+    - cron: '40 7 * * 1-5'      # 每天 15:40 北京时间（UTC 07:40），周一到周五
+  workflow_dispatch:            # 也可以在网页上手动点 Run workflow
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-learn
+  cancel-in-progress: false
+
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 每日学习（涨停/跌停/观察池）
+        run: python cloud_learn.py
+      - name: 提交结果
+        run: |
+          git config user.name "cloud-learn-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/limit.jsonl data/last.md data/market.json
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -m "daily learn $(TZ=Asia/Shanghai date +%F)"
+            git push
+          fi
