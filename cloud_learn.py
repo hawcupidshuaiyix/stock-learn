@@ -131,6 +131,7 @@ def work(item):
         if len(bars) < 130:
             return None
         c = [b["c"] for b in bars]
+        h = [b.get("h") or b["c"] for b in bars]
         v = [b.get("v") or 0 for b in bars]
         a = [b.get("a") or 0 for b in bars]
         if not a[-1]:
@@ -172,6 +173,14 @@ def work(item):
             out["kind"] = "up" if is_up else "dn"
         else:
             out["kind"] = ""
+            h_pct = (h[i] / c[i - 1] - 1) * 100
+            if h_pct >= 9.5:          # 炸板：盘中触板但收盘没封住
+                out["kind"] = "zb"
+                out["rec"] = {"m": m, "code": code, "name": name, "pct": round(pct, 2),
+                              "pct1": round(pct1, 2), "vr1": round(vr1, 2), "pos250": round(pos250, 1),
+                              "r60": round(r60, 1), "amt1": round(float(a[i - 1]), 0),
+                              "above5": above5, "bull": bull, "streak": 0, "first": False,
+                              "hpct": round(h_pct, 2)}
         # 观察池（当天收盘算）
         v5n = sum(v[i - 5:i]) / 5.0 if i >= 5 else 0.0
         vr_now = v[i] / v5n if v5n > 0 else 0.0
@@ -232,12 +241,13 @@ def main():
         return 0
     up = [r["rec"] for r in rows if r.get("kind") == "up"]
     dn = [r["rec"] for r in rows if r.get("kind") == "dn"]
+    zb = [r["rec"] for r in rows if r.get("kind") == "zb"]
     watch = [r["watch"] for r in rows if r.get("watch")]
     watch.sort(key=lambda x: -x["vr"])
     b_up = sum(1 for r in rows if r["pct"] > 0)
     b_dn = sum(1 for r in rows if r["pct"] < 0)
     rec = {"d": day, "zone": "", "scanned": len(rows), "up_n": len(up), "dn_n": len(dn),
-           "up": up, "dn": dn, "watch": watch[:30],
+           "zb_n": len(zb), "up": up, "dn": dn, "zb": zb, "watch": watch[:30],
            "breadth_up": b_up, "breadth_dn": b_dn,
            "at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() + 8 * 3600)), "src": "github-actions"}
     os.makedirs(DATA, exist_ok=True)
@@ -261,10 +271,12 @@ def main():
     L.append("- 涨停：" + "、".join("%s %s +%.1f%%%s" % (x["name"], x["code"], x["pct"],
                                                       ("（%d板）" % x["streak"]) if x["streak"] > 1 else "") for x in up[:60]))
     L.append("- 跌停：" + "、".join("%s %s %.1f%%" % (x["name"], x["code"], x["pct"]) for x in dn[:40]))
+    L.append("- 炸板（盘中触板收盘没封住）：%d 只　%s" % (len(zb), "、".join("%s %s 最高+%.1f%% 收%.1f%%" % (
+        x["name"], x["code"], x["hpct"], x["pct"]) for x in zb[:40])))
     L.append("- 涨停观察池（只观察不买）：" + ("、".join("%s %s +%.1f%% 量比%.1f 位%.0f%%" % (
         x["name"], x["code"], x["pct"], x["vr"], x["pos250"]) for x in watch[:20]) or "—"))
     open(LASTMD, "w", encoding="utf-8").write("\n".join(L) + "\n")
-    print("day", day, "up", len(up), "dn", len(dn), "watch", len(watch), "breadth", b_up, b_dn)
+    print("day", day, "up", len(up), "dn", len(dn), "zb", len(zb), "watch", len(watch), "breadth", b_up, b_dn)
     return 0
 
 
