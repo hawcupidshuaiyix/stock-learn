@@ -27,7 +27,7 @@ jobs:
         run: |
           git config user.name "cloud-learn-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add data/limit.jsonl data/last.md data/market.json
+          git add -A data
           if git diff --cached --quiet; then
             echo "no change"
           else
