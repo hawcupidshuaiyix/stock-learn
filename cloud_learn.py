@@ -26,6 +26,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "data")
 LIMIT = os.path.join(DATA, "limit.jsonl")
 LASTMD = os.path.join(DATA, "last.md")
+SIGS = os.path.join(DATA, "sigs.jsonl")
 MARKET = os.path.join(DATA, "market.json")
 UNIV = os.path.join(ROOT, "universe.json")
 
@@ -193,6 +194,11 @@ def work(item):
             out["watch"] = {"m": m, "code": code, "name": name, "pct": round(pct, 2),
                             "vr": round(vr_now, 2), "pos250": round(pos250n, 1),
                             "above5": 1 if above5n else 0}
+        # 2026-12-29 23:30：S 信号「低位缩量中阳」（与本地 boards.sigS 同口径）
+        #   当日涨 5~9.5%（未涨停） + 250日位置<50% + 量比<1.5 + 收盘在五线之下
+        if (not is_up) and 5.0 <= pct < 9.5 and pos250n < 50.0 and vr_now < 1.5 and not above5n:
+            out["sig_s"] = {"m": m, "code": code, "name": name, "price": round(c[i], 2),
+                            "pct": round(pct, 2), "pos250": round(pos250n, 1), "vr": round(vr_now, 2)}
         return out
     except Exception:
         return None
@@ -239,6 +245,8 @@ def main():
     if day in load_days():
         print("already has", day, "→ skip")
         return 0
+    sigs = [r["sig_s"] for r in rows if r.get("sig_s")]
+    sigs.sort(key=lambda x: x.get("pos250") or 0)
     up = [r["rec"] for r in rows if r.get("kind") == "up"]
     dn = [r["rec"] for r in rows if r.get("kind") == "dn"]
     zb = [r["rec"] for r in rows if r.get("kind") == "zb"]
@@ -261,6 +269,23 @@ def main():
             old = json.load(open(MARKET, encoding="utf-8"))
         except Exception:
             old = []
+    # S 信号（每日一行，幂等）
+    try:
+        have = False
+        if os.path.isfile(SIGS):
+            for ln in open(SIGS, encoding="utf-8"):
+                try:
+                    if int(json.loads(ln).get("d") or 0) == day:
+                        have = True
+                        break
+                except Exception:
+                    pass
+        if not have:
+            os.makedirs(DATA, exist_ok=True)
+            with open(SIGS, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"d": day, "n": len(sigs), "rows": sigs}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
     old = [x for x in old if int(x.get("d") or 0) != day] + [mk]
     json.dump(old[-400:], open(MARKET, "w", encoding="utf-8"), ensure_ascii=False)
 
@@ -275,8 +300,10 @@ def main():
         x["name"], x["code"], x["hpct"], x["pct"]) for x in zb[:40])))
     L.append("- 涨停观察池（只观察不买）：" + ("、".join("%s %s +%.1f%% 量比%.1f 位%.0f%%" % (
         x["name"], x["code"], x["pct"], x["vr"], x["pos250"]) for x in watch[:20]) or "—"))
+    L.append("- S 信号「低位缩量中阳」%d 只（训练池 · 不买）：%s" % (len(sigs), "、".join(
+        "%s %s +%.1f%% 位%.0f%% 量比%.1f" % (x["name"], x["code"], x["pct"], x["pos250"], x["vr"]) for x in sigs[:40])))
     open(LASTMD, "w", encoding="utf-8").write("\n".join(L) + "\n")
-    print("day", day, "up", len(up), "dn", len(dn), "zb", len(zb), "watch", len(watch), "breadth", b_up, b_dn)
+    print("day", day, "up", len(up), "dn", len(dn), "zb", len(zb), "watch", len(watch), "sigs", len(sigs), "breadth", b_up, b_dn)
     return 0
 
 
